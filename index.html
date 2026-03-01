@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spiky Mangekyo Formation</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; font-family: 'Arial Black', sans-serif; }
+        #canvas { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; }
+        .camera-box {
+            position: fixed; bottom: 20px; left: 20px; width: 160px; height: 120px;
+            border: 2px solid #ff0000; border-radius: 8px; overflow: hidden; transform: scaleX(-1);
+            z-index: 10; box-shadow: 0 0 10px red;
+        }
+        #webcam { width: 100%; height: 100%; object-fit: cover; }
+        #ui {
+            position: absolute; top: 30px; width: 100%; text-align: center;
+            color: #fff; z-index: 5; pointer-events: none;
+        }
+        #name { font-size: 3.5rem; letter-spacing: 12px; text-shadow: 0 0 20px red; margin: 0; }
+    </style>
+</head>
+<body>
+
+    <div id="ui"><h1 id="name">READY</h1></div>
+    <canvas id="canvas"></canvas>
+    <div class="camera-box"><video id="webcam" autoplay playsinline></video></div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const nameDisplay = document.getElementById('name');
+        const video = document.getElementById('webcam');
+
+        let particles = [];
+        const count = 2000; // Increased count for density
+        let currentMode = 1;
+        let globalRotation = 0;
+
+        const config = {
+            1: { name: "OBITO", color: "#ff0000" },
+            2: { name: "ITACHI", color: "#ff0000" },
+            3: { name: "SASUKE", color: "#ff0000" },
+            4: { name: "SHISUI", color: "#ff0000" },
+            5: { name: "MADARA", color: "#d1a3ff" }
+        };
+
+        class Particle {
+            constructor() {
+                this.x = Math.random() * window.innerWidth;
+                this.y = Math.random() * window.innerHeight;
+                this.size = 1.5;
+                this.ease = 0.1; // Faster snapping
+            }
+            update(tx, ty) {
+                this.x += (tx - this.x) * this.ease;
+                this.y += (ty - this.y) * this.ease;
+            }
+            draw(color) {
+                ctx.fillStyle = color;
+                // Square dots look spikier and are faster to render
+                ctx.fillRect(this.x, this.y, this.size, this.size);
+            }
+        }
+
+        function init() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            for(let i=0; i<count; i++) particles.push(new Particle());
+        }
+
+        // Mathematical "Spiky" Shape Generator
+        function getSpikyTarget(i, mode) {
+            const t = (i / count) * Math.PI * 2;
+            let r = 0;
+
+            switch(mode) {
+                case 1: // OBITO: Sharp hook blades
+                    r = 200 * Math.pow(Math.abs(Math.sin(1.5 * t)), 0.3);
+                    break;
+                case 2: // ITACHI: Very thin spiky blades
+                    r = 180 * Math.pow(Math.sin(3 * t), 3); 
+                    break;
+                case 3: // SASUKE: Straight sharp star
+                    const starScale = (Math.PI / 3);
+                    r = 200 * (Math.cos(starScale / 2) / Math.cos((t % starScale) - starScale / 2));
+                    break;
+                case 4: // SHISUI: Four-point pinwheel
+                    r = 190 * Math.pow(Math.abs(Math.cos(2 * t)), 0.2);
+                    break;
+                case 5: // MADARA: Concentric Circles
+                    let ring = (i % 4) + 1;
+                    r = ring * 50;
+                    break;
+            }
+
+            // Apply global rotation to the whole structure
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            const x = Math.cos(t + globalRotation) * r;
+            const y = Math.sin(t + globalRotation) * r;
+
+            return { x: cx + x, y: cy + y };
+        }
+
+        function animate() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            globalRotation += 0.015; // The entire structure rotates
+
+            particles.forEach((p, i) => {
+                const target = getSpikyTarget(i, currentMode);
+                p.update(target.x, target.y);
+                p.draw(config[currentMode].color);
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        // MediaPipe Hand Setup
+        const hands = new Hands({locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+        hands.setOptions({maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.5});
+        
+        hands.onResults(res => {
+            if (res.multiHandLandmarks && res.multiHandLandmarks[0]) {
+                const lm = res.multiHandLandmarks[0];
+                let f = 0;
+                if (lm[8].y < lm[6].y) f++; if (lm[12].y < lm[10].y) f++;
+                if (lm[16].y < lm[14].y) f++; if (lm[20].y < lm[18].y) f++;
+                if (Math.abs(lm[4].x - lm[2].x) > 0.06) f++;
+
+                if (f >= 1 && f <= 5) {
+                    currentMode = f;
+                    nameDisplay.innerText = config[f].name;
+                    nameDisplay.style.color = config[f].color;
+                }
+            }
+        });
+
+        async function start() {
+            init(); animate();
+            const stream = await navigator.mediaDevices.getUserMedia({video: true});
+            video.srcObject = stream;
+            const detect = async () => { await hands.send({image: video}); requestAnimationFrame(detect); };
+            detect();
+        }
+
+        start();
+        window.onresize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+    </script>
+</body>
+</html>
